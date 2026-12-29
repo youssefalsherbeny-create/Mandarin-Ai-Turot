@@ -14,6 +14,7 @@ A beginner-friendly Mandarin Chinese learning application built with Python and 
 - **Quizzes:** Chinese-to-English, English-to-Chinese, and mixed multiple-choice questions.
 - **Performance analyzer:** per-word correct/incorrect counts, smoothed mastery estimates, repeated-mistake counts, and revision priority.
 - **Personalized revision:** recommends attempted words with low mastery or repeated mistakes.
+- **AI Study Plan:** summarizes practiced categories, highlights strengths and areas for improvement, ranks words for review, and creates a five-day study schedule that refreshes after new quiz attempts.
 - **SQLite persistence:** stores word progress and quiz summaries between restarts.
 
 ## Technology
@@ -28,6 +29,7 @@ Mandarin-AI-Tutor/
 ├── vocabulary.csv
 ├── quiz.py
 ├── analyzer.py
+├── study_plan.py
 ├── database.py
 ├── requirements.txt
 ├── README.md
@@ -70,12 +72,13 @@ The app creates `mandarin_tutor.db` locally on first launch. This learner-specif
 - **app.py:** loads and validates the CSV, initializes the database, displays the navigation pages, and connects user actions to the helper modules. It uses Python functions, conditionals, loops, dictionaries, Pandas DataFrames, and Streamlit session state.
 - **quiz.py:** selects unique words randomly, builds answer options, checks supported quiz directions, and calculates the score. It demonstrates lists, dictionaries, functions, random sampling, and basic arithmetic.
 - **analyzer.py:** calculates a smoothed mastery estimate for each word, counts repeated mistakes, assigns revision priority, and sorts recommendations. It uses functions, dictionary lookups, sorting, and transparent statistical formulas.
+- **study_plan.py:** groups only words with recorded quiz attempts, identifies stronger and weaker practiced categories, ranks words for review, and generates a five-day plan using clear rules.
 - **database.py:** creates SQLite tables and saves or retrieves answer history and quiz summaries. It demonstrates SQL, parameterized queries, inserts, updates, and persistent storage.
 - **vocabulary.csv:** provides the fixed 30-entry learning dataset in a structured format that Pandas can load.
 
 ### Short university-interview explanation
 
-"I built a Python and Streamlit Mandarin learning application. It teaches a small vocabulary set, tests learners with randomized quizzes, stores their results in SQLite, and analyzes per-word performance. The revision algorithm uses a smoothed accuracy estimate and repeated-error counts to prioritize practice. The current analyzer is explainable and rule-based; I have not claimed to train a machine-learning model."
+"I built a Python and Streamlit Mandarin learning application. It teaches a small vocabulary set, tests learners with randomized quizzes, stores their results in SQLite, and analyzes per-word performance. I added a study-plan feature that uses quiz history to find areas needing more practice and suggest a five-day schedule. The analysis uses transparent Python rules and statistical calculations; I have not claimed to train a machine-learning model."
 
 ## Performance analyzer
 For each vocabulary item, the analyzer calculates a smoothed mastery estimate:
@@ -91,13 +94,18 @@ This is an explainable performance-analysis and adaptive-learning algorithm. It 
 ## Revision system
 The revision page ranks previously attempted words by revision priority. Words are recommended when mastery is below the configured threshold or repeated errors have occurred. New quiz attempts update the stored counts and influence future recommendations.
 
+## Personalized study plan
+The AI Study Plan page uses the same saved quiz history. It calculates average mastery for categories that contain attempted words only, so untested vocabulary is not incorrectly labeled as a weakness. It shows practiced strengths and areas needing more practice, lists priority words, and creates a five-day schedule. The page recalculates the profile whenever it loads, so new quiz answers can change the recommendations. If no quiz has been completed, it shows a general starter schedule and does not invent a learner profile.
+
+The term AI in the feature name describes a small intelligent learning assistant. Technically, this first version is an explainable rule-based recommendation system, not a trained AI or machine-learning model.
+
 ## Tests
 Run:
 ```bash
 python -m unittest discover -s tests -v
 ```
 
-Tests cover quiz generation, answer options, score calculations, targeted revision quizzes, analyzer ranking, learned-state behavior, and SQLite persistence. The GitHub Actions verification run completed successfully: 10 unit tests passed, Python compilation passed, the application imported, the Streamlit server health check passed, and the dataset check confirmed 30 unique entries with six words in each category.
+Tests cover quiz generation, answer options, score calculations, targeted revision quizzes, analyzer ranking, learned-state behavior, SQLite persistence, and personalized study-plan generation. The GitHub Actions verification run completed successfully: 10 unit tests passed, Python compilation passed, the application imported, the Streamlit server health check passed, and the dataset check confirmed 30 unique entries with six words in each category.
 
 ## Vocabulary dataset
 The CSV contains exactly 30 entries: six words in each of five categories. Every row includes Hanzi, tone-marked Pinyin, English meaning, a Chinese example, example Pinyin, English translation, category, and beginner difficulty.
