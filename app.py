@@ -1,7 +1,6 @@
 """Mandarin AI Tutor — Streamlit application."""
 from __future__ import annotations
 
-import random
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -63,6 +62,7 @@ def render_sidebar() -> str:
     return st.sidebar.radio(
         "Navigation",
         ["Dashboard", "Vocabulary", "Practice Quiz", "Smart Revision", "Performance"],
+        key="navigation",
     )
 
 
@@ -161,7 +161,10 @@ def render_quiz(vocabulary: list[dict]) -> None:
         }[mode_label]
         count = st.slider("Number of questions", 5, 20, 10)
         if st.button("Start quiz", type="primary"):
-            st.session_state.quiz_questions = generate_questions(vocabulary, count, mode)
+            question_pool = st.session_state.get("revision_pool") or vocabulary
+            st.session_state.quiz_questions = generate_questions(
+                question_pool, count, mode, option_pool=vocabulary
+            )
             st.session_state.quiz_answers = {}
             st.session_state.quiz_saved = False
             st.rerun()
@@ -209,6 +212,7 @@ def render_quiz(vocabulary: list[dict]) -> None:
             st.session_state.quiz_questions = None
             st.session_state.quiz_answers = {}
             st.session_state.quiz_saved = False
+            st.session_state.revision_pool = None
             for index in range(len(questions)):
                 st.session_state.pop(f"quiz_answer_{index}", None)
             st.rerun()
@@ -234,15 +238,11 @@ def render_revision(report: list[dict], vocabulary: list[dict]) -> None:
             )
     if st.button("Practice recommended words", type="primary"):
         selected = {item["hanzi"] for item in recommendations}
-        practice_words = [word for word in vocabulary if word["hanzi"] in selected]
-        st.session_state.quiz_questions = generate_questions(
-            practice_words + [w for w in vocabulary if w["hanzi"] not in selected],
-            count=min(10, len(vocabulary)),
-            mode="mixed",
-        )
+        st.session_state.revision_pool = [word for word in vocabulary if word["hanzi"] in selected]
+        st.session_state.quiz_questions = None
         st.session_state.quiz_answers = {}
         st.session_state.quiz_saved = False
-        st.session_state.page_override = "Practice Quiz"
+        st.session_state.navigation = "Practice Quiz"
         st.rerun()
 
 
@@ -299,7 +299,6 @@ def main() -> None:
         st.stop()
 
     page = render_sidebar()
-    page = st.session_state.pop("page_override", page)
     report = build_performance_report(vocabulary, get_progress())
 
     if page == "Dashboard":
