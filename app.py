@@ -242,7 +242,7 @@ def render_revision(report: list[dict], vocabulary: list[dict]) -> None:
         st.session_state.quiz_questions = None
         st.session_state.quiz_answers = {}
         st.session_state.quiz_saved = False
-        st.session_state.navigation = "Practice Quiz"
+        st.session_state.page_override = "Practice Quiz"
         st.rerun()
 
 
@@ -306,6 +306,8 @@ def main() -> None:
         st.error(f"Application setup error: {error}")
         st.stop()
 
+    if "page_override" in st.session_state:
+        st.session_state["navigation"] = st.session_state.pop("page_override")
     page = render_sidebar()
     report = build_performance_report(vocabulary, get_progress())
 
