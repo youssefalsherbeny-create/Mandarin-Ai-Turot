@@ -23,7 +23,23 @@ jobs:
       - name: Compile Python files
         run: python -m compileall -q .
       - name: Import application and load vocabulary
-        run: python -c "from app import load_vocabulary; data = load_vocabulary(); assert len(data) == 30; print('Application imports and vocabulary loads.')"
+        run: python -c "from app import load_vocabulary; data = load_vocabulary.__wrapped__(); assert len(data) == 30; print('Application imports and vocabulary loads.')"
+      - name: Start Streamlit server smoke test
+        run: |
+          streamlit run app.py --server.headless true --server.port 8501 > /tmp/streamlit.log 2>&1 &
+          APP_PID=$!
+          for attempt in $(seq 1 20); do
+            if curl -fsS http://localhost:8501/_stcore/health > /dev/null; then
+              echo "Streamlit server started successfully."
+              kill "$APP_PID"
+              wait "$APP_PID" || true
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/streamlit.log
+          kill "$APP_PID" || true
+          exit 1
       - name: Run automated tests
         run: python -m unittest discover -s tests -v
       - name: Validate vocabulary dataset
