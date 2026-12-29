@@ -19,6 +19,7 @@ from database import (
     set_word_learned,
 )
 from quiz import calculate_score, generate_questions
+from study_plan import build_learning_profile, generate_study_plan
 
 BASE_DIR = Path(__file__).resolve().parent
 VOCAB_PATH = BASE_DIR / "vocabulary.csv"
@@ -61,7 +62,7 @@ def render_sidebar() -> str:
     st.sidebar.caption("Learn Mandarin, one word at a time.")
     return st.sidebar.radio(
         "Navigation",
-        ["Dashboard", "Vocabulary", "Practice Quiz", "Smart Revision", "Performance"],
+        ["Dashboard", "Vocabulary", "Practice Quiz", "Smart Revision", "Performance", "AI Study Plan"],
         key="navigation",
     )
 
@@ -246,6 +247,76 @@ def render_revision(report: list[dict], vocabulary: list[dict]) -> None:
         st.rerun()
 
 
+
+def render_ai_study_plan(report: list[dict]) -> None:
+    st.title("AI Study Plan")
+    st.write(
+        "A personalized learning guide based on your saved quiz results. "
+        "Your recommendations refresh automatically when you complete another quiz."
+    )
+    profile = build_learning_profile(report)
+
+    if not profile["has_history"]:
+        st.info(
+            "Complete at least one quiz to build your learning profile. "
+            "Until then, the plan below is a general starting guide, not a personal analysis."
+        )
+    else:
+        first, second = st.columns(2)
+        first.metric("Overall learning estimate", f'{profile["overall_mastery"]:.1f}%')
+        second.metric("Practiced categories", len(profile["category_scores"]))
+
+        st.subheader("Your learning strengths")
+        if profile["strengths"]:
+            for item in profile["strengths"]:
+                st.write(f'• **{item["category"]}** — {item["mastery"]:.1f}% average mastery')
+        else:
+            st.write("Your results are still developing. Keep practicing to identify strong areas.")
+
+        st.subheader("Areas that need more practice")
+        if profile["focus_areas"]:
+            for item in profile["focus_areas"]:
+                st.write(
+                    f'• **{item["category"]}** — {item["mastery"]:.1f}% average mastery '
+                    f'({item["attempted_words"]} practiced words)'
+                )
+        else:
+            st.success("Your practiced categories are currently above the review threshold.")
+
+        st.subheader("Category performance")
+        category_frame = pd.DataFrame(profile["category_scores"])
+        if not category_frame.empty:
+            st.bar_chart(category_frame.set_index("category")["mastery"])
+
+        st.subheader("Words to review first")
+        for word in profile["priority_words"][:5]:
+            st.write(
+                f'• **{word["hanzi"]} · {word["pinyin"]}** — {word["english"]} '
+                f'(priority: {word["revision_priority"]:.1f})'
+            )
+
+    st.subheader("Your 5-Day Study Plan")
+    for item in generate_study_plan(profile, days=5):
+        with st.container(border=True):
+            st.markdown(f'**Day {item["day"]}: {item["title"]}**')
+            if item.get("category"):
+                st.caption(f'Focus category: {item["category"]}')
+            for task in item["tasks"]:
+                st.write(f"• {task}")
+            if item.get("words"):
+                st.caption(
+                    "Suggested words: "
+                    + ", ".join(word["hanzi"] for word in item["words"])
+                )
+
+    st.caption(
+        "How the recommendations work: the app compares saved correct and incorrect answers, "
+        "estimates mastery for practiced words, finds categories needing more practice, "
+        "and builds a study schedule using clear Python rules. It does not use a trained "
+        "machine-learning model."
+    )
+
+
 def render_performance(report: list[dict]) -> None:
     st.title("Performance Analyzer")
     st.write(
@@ -321,6 +392,8 @@ def main() -> None:
         render_revision(report, vocabulary)
     elif page == "Performance":
         render_performance(report)
+    elif page == "AI Study Plan":
+        render_ai_study_plan(report)
 
 
 if __name__ == "__main__":
