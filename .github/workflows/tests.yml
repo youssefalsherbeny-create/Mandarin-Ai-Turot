@@ -22,6 +22,8 @@ jobs:
           pip install -r requirements.txt
       - name: Compile Python files
         run: python -m compileall -q .
+      - name: Import application and load vocabulary
+        run: python -c "from app import load_vocabulary; data = load_vocabulary(); assert len(data) == 30; print('Application imports and vocabulary loads.')"
       - name: Run automated tests
         run: python -m unittest discover -s tests -v
       - name: Validate vocabulary dataset
