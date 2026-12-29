@@ -1,0 +1,318 @@
+"""Mandarin AI Tutor — Streamlit application."""
+from __future__ import annotations
+
+import random
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+import pandas as pd
+import streamlit as st
+
+from analyzer import build_performance_report, recommend_revision
+from database import (
+    DEFAULT_DB_PATH,
+    ensure_vocabulary_rows,
+    get_progress,
+    get_quiz_history,
+    initialize_database,
+    record_answer,
+    save_quiz_result,
+    set_word_learned,
+)
+from quiz import calculate_score, generate_questions
+
+BASE_DIR = Path(__file__).resolve().parent
+VOCAB_PATH = BASE_DIR / "vocabulary.csv"
+REQUIRED_COLUMNS = [
+    "hanzi", "pinyin", "english", "example_hanzi", "example_pinyin",
+    "example_english", "category", "difficulty",
+]
+
+
+@st.cache_data
+def load_vocabulary() -> pd.DataFrame:
+    """Load and validate the project's fixed beginner vocabulary dataset."""
+    data = pd.read_csv(VOCAB_PATH, encoding="utf-8")
+    missing = set(REQUIRED_COLUMNS) - set(data.columns)
+    if missing:
+        raise ValueError(f"Vocabulary dataset is missing columns: {sorted(missing)}")
+    if len(data) != 30:
+        raise ValueError(f"Expected exactly 30 vocabulary rows, found {len(data)}.")
+    if data["hanzi"].duplicated().any():
+        raise ValueError("Vocabulary contains duplicate Hanzi entries.")
+    if data[REQUIRED_COLUMNS].isnull().any().any():
+        raise ValueError("Vocabulary contains empty required fields.")
+    return data
+
+
+def as_records(data: pd.DataFrame) -> list[dict]:
+    return data.to_dict(orient="records")
+
+
+def initialize_app() -> tuple[pd.DataFrame, list[dict]]:
+    initialize_database()
+    vocabulary = load_vocabulary()
+    ensure_vocabulary_rows(vocabulary["hanzi"].tolist())
+    records = as_records(vocabulary)
+    return vocabulary, records
+
+
+def render_sidebar() -> str:
+    st.sidebar.title("Mandarin AI Tutor")
+    st.sidebar.caption("Learn Mandarin, one word at a time.")
+    return st.sidebar.radio(
+        "Navigation",
+        ["Dashboard", "Vocabulary", "Practice Quiz", "Smart Revision", "Performance"],
+    )
+
+
+def render_dashboard(vocabulary: pd.DataFrame, report: list[dict]) -> None:
+    st.title("Your Learning Dashboard")
+    st.write("A clear view of your Mandarin learning journey.")
+    progress = get_progress()
+    learned = sum(bool(row["learned"]) for row in progress)
+    attempted = sum(row["attempts"] > 0 for row in report)
+    needs_revision = sum(row["needs_revision"] for row in report)
+    history = get_quiz_history(limit=1000)
+    avg_score = (
+        sum(row["score_percent"] for row in history) / len(history) if history else 0
+    )
+
+    col1, col2, col3, col4 = st.columns(4)
+    col1.metric("Vocabulary words", len(vocabulary))
+    col2.metric("Words learned", learned)
+    col3.metric("Need revision", needs_revision)
+    col4.metric("Average quiz score", f"{avg_score:.0f}%")
+
+    st.subheader("Learning progress")
+    st.progress(learned / len(vocabulary) if len(vocabulary) else 0)
+    st.caption(f"{learned} of {len(vocabulary)} words marked as learned.")
+
+    if history:
+        chart_data = pd.DataFrame(history)
+        chart_data = chart_data.sort_values("id")
+        st.subheader("Recent quiz performance")
+        st.line_chart(chart_data.set_index("created_at")["score_percent"])
+    else:
+        st.info("Complete a quiz to see your performance chart.")
+
+    st.subheader("Learning activity")
+    st.write(f"You have practiced {attempted} of {len(vocabulary)} vocabulary words.")
+
+
+def render_vocabulary(vocabulary: pd.DataFrame) -> None:
+    st.title("Vocabulary Library")
+    search = st.text_input("Search by Chinese, Pinyin, or English")
+    categories = ["All categories"] + sorted(vocabulary["category"].unique().tolist())
+    category = st.selectbox("Filter by category", categories)
+    filtered = vocabulary.copy()
+    if search.strip():
+        term = search.strip().casefold()
+        mask = filtered[["hanzi", "pinyin", "english"]].apply(
+            lambda column: column.astype(str).str.casefold().str.contains(term, regex=False)
+        ).any(axis=1)
+        filtered = filtered[mask]
+    if category != "All categories":
+        filtered = filtered[filtered["category"] == category]
+    st.caption(f"Showing {len(filtered)} of {len(vocabulary)} words")
+
+    progress_map = {row["hanzi"]: row for row in get_progress()}
+    for _, word in filtered.iterrows():
+        stats = progress_map.get(word["hanzi"], {})
+        with st.container(border=True):
+            left, right = st.columns([4, 1])
+            with left:
+                st.subheader(f"{word['hanzi']}  ·  {word['pinyin']}")
+                st.write(f"**Meaning:** {word['english']}")
+                st.write(f"**Example:** {word['example_hanzi']}")
+                st.caption(f"{word['example_pinyin']} — {word['example_english']}")
+                st.caption(f"{word['category']} · {word['difficulty']}")
+            with right:
+                learned = bool(stats.get("learned", 0))
+                new_value = st.checkbox(
+                    "Learned",
+                    value=learned,
+                    key=f"learned_{word['hanzi']}",
+                )
+                if new_value != learned:
+                    set_word_learned(word["hanzi"], new_value)
+                    st.rerun()
+
+
+def render_quiz(vocabulary: list[dict]) -> None:
+    st.title("Practice Quiz")
+    st.write("Check your understanding with randomized multiple-choice questions.")
+    if "quiz_questions" not in st.session_state:
+        st.session_state.quiz_questions = None
+    if "quiz_answers" not in st.session_state:
+        st.session_state.quiz_answers = {}
+    if "quiz_saved" not in st.session_state:
+        st.session_state.quiz_saved = False
+
+    if st.session_state.quiz_questions is None:
+        mode_label = st.selectbox(
+            "Question direction",
+            ["Mixed directions", "Chinese to English", "English to Chinese"],
+        )
+        mode = {
+            "Mixed directions": "mixed",
+            "Chinese to English": "zh_to_en",
+            "English to Chinese": "en_to_zh",
+        }[mode_label]
+        count = st.slider("Number of questions", 5, 20, 10)
+        if st.button("Start quiz", type="primary"):
+            st.session_state.quiz_questions = generate_questions(vocabulary, count, mode)
+            st.session_state.quiz_answers = {}
+            st.session_state.quiz_saved = False
+            st.rerun()
+        return
+
+    questions = st.session_state.quiz_questions
+    with st.form("quiz_form"):
+        for index, question in enumerate(questions):
+            st.markdown(f"**Question {index + 1} of {len(questions)}**")
+            prompt_label = "Translate into English" if question["mode"] == "zh_to_en" else "Choose the Chinese word"
+            st.write(f"{prompt_label}: **{question['prompt']}**")
+            st.radio(
+                "Your answer",
+                question["options"],
+                key=f"quiz_answer_{index}",
+                index=None,
+            )
+        submitted = st.form_submit_button("Submit answers", type="primary")
+
+    if submitted and not st.session_state.quiz_saved:
+        answers = []
+        for index, question in enumerate(questions):
+            chosen = st.session_state.get(f"quiz_answer_{index}")
+            correct = chosen == question["correct_answer"]
+            answers.append(correct)
+            record_answer(question["hanzi"], correct)
+            st.session_state.quiz_answers[index] = chosen
+        correct_count, total, score = calculate_score(answers)
+        save_quiz_result("mixed_or_selected", total, correct_count)
+        st.session_state.quiz_saved = True
+        st.session_state.quiz_score = (correct_count, total, score)
+        st.rerun()
+
+    if st.session_state.quiz_saved:
+        correct_count, total, score = st.session_state.quiz_score
+        st.success(f"Quiz complete: {correct_count}/{total} correct ({score:.1f}%).")
+        for index, question in enumerate(questions):
+            chosen = st.session_state.quiz_answers.get(index)
+            is_correct = chosen == question["correct_answer"]
+            st.write(
+                f"{'✓' if is_correct else '✗'} **{question['prompt']}** — "
+                f"Your answer: {chosen or 'No answer'} · Correct: {question['correct_answer']}"
+            )
+        if st.button("Start a new quiz", type="primary"):
+            st.session_state.quiz_questions = None
+            st.session_state.quiz_answers = {}
+            st.session_state.quiz_saved = False
+            for index in range(len(questions)):
+                st.session_state.pop(f"quiz_answer_{index}", None)
+            st.rerun()
+
+
+def render_revision(report: list[dict], vocabulary: list[dict]) -> None:
+    st.title("Smart Revision")
+    st.write("Practice words that your answer history suggests need more attention.")
+    recommendations = recommend_revision(report, limit=10)
+    if not recommendations:
+        st.success("No revision recommendations yet. Complete some quizzes to build your learning profile.")
+        st.info("Words with repeated mistakes or lower mastery will appear here.")
+        return
+    st.subheader("Recommended words")
+    for word in recommendations:
+        with st.container(border=True):
+            st.subheader(f"{word['hanzi']} · {word['pinyin']}")
+            st.write(f"**Meaning:** {word['english']}")
+            st.caption(
+                f"Mastery: {word['mastery_score']:.1f}% · "
+                f"Incorrect answers: {word.get('incorrect_count', 0)} · "
+                f"Priority: {word['revision_priority']:.1f}"
+            )
+    if st.button("Practice recommended words", type="primary"):
+        selected = {item["hanzi"] for item in recommendations}
+        practice_words = [word for word in vocabulary if word["hanzi"] in selected]
+        st.session_state.quiz_questions = generate_questions(
+            practice_words + [w for w in vocabulary if w["hanzi"] not in selected],
+            count=min(10, len(vocabulary)),
+            mode="mixed",
+        )
+        st.session_state.quiz_answers = {}
+        st.session_state.quiz_saved = False
+        st.session_state.page_override = "Practice Quiz"
+        st.rerun()
+
+
+def render_performance(report: list[dict]) -> None:
+    st.title("Performance Analyzer")
+    st.write(
+        "This explainable analyzer uses answer history and a smoothed accuracy estimate. "
+        "It is an adaptive learning algorithm, not a trained machine-learning model."
+    )
+    frame = pd.DataFrame(report)
+    if frame.empty:
+        st.info("No vocabulary data available.")
+        return
+    view = frame[[
+        "hanzi", "pinyin", "english", "correct_count", "incorrect_count",
+        "mastery_score", "repeated_mistakes", "revision_priority",
+    ]].copy()
+    view.columns = [
+        "Hanzi", "Pinyin", "Meaning", "Correct", "Incorrect",
+        "Mastery (%)", "Repeated mistakes", "Revision priority",
+    ]
+    st.dataframe(view, use_container_width=True, hide_index=True)
+    st.subheader("Mastery by vocabulary word")
+    chart = frame.set_index("hanzi")[["mastery_score"]].sort_values("mastery_score")
+    st.bar_chart(chart)
+    st.caption(
+        "Mastery uses Laplace-smoothed accuracy: (correct answers + 1) / "
+        "(all attempts + 2). Revision priority rises when mastery is low "
+        "and repeated errors occur."
+    )
+
+
+def main() -> None:
+    st.set_page_config(
+        page_title="Mandarin AI Tutor",
+        page_icon="📚",
+        layout="wide",
+        initial_sidebar_state="expanded",
+    )
+    st.markdown(
+        """
+        <style>
+        .block-container {padding-top: 2rem; padding-bottom: 3rem; max-width: 1180px;}
+        [data-testid="stMetric"] {background: #f5f7fb; padding: 1rem; border-radius: 12px;}
+        h1, h2, h3 {letter-spacing: -0.02em;}
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+    try:
+        vocabulary_df, vocabulary = initialize_app()
+    except Exception as error:
+        st.error(f"Application setup error: {error}")
+        st.stop()
+
+    page = render_sidebar()
+    page = st.session_state.pop("page_override", page)
+    report = build_performance_report(vocabulary, get_progress())
+
+    if page == "Dashboard":
+        render_dashboard(vocabulary_df, report)
+    elif page == "Vocabulary":
+        render_vocabulary(vocabulary_df)
+    elif page == "Practice Quiz":
+        render_quiz(vocabulary)
+    elif page == "Smart Revision":
+        render_revision(report, vocabulary)
+    elif page == "Performance":
+        render_performance(report)
+
+
+if __name__ == "__main__":
+    main()
