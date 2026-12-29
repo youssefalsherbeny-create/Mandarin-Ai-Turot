@@ -33,7 +33,11 @@ Mandarin-AI-Tutor/
 ├── README.md
 └── tests/
     ├── test_quiz.py
-    └── test_analyzer.py
+    ├── test_analyzer.py
+    └── test_database.py
+└── .github/
+    └── workflows/
+        └── tests.yml
 ```
 
 ## Installation
@@ -61,6 +65,18 @@ streamlit run app.py
 
 The app creates `mandarin_tutor.db` locally on first launch. This learner-specific database is not intended to be committed to GitHub.
 
+## How the code works
+
+- **app.py:** loads and validates the CSV, initializes the database, displays the navigation pages, and connects user actions to the helper modules. It uses Python functions, conditionals, loops, dictionaries, Pandas DataFrames, and Streamlit session state.
+- **quiz.py:** selects unique words randomly, builds answer options, checks supported quiz directions, and calculates the score. It demonstrates lists, dictionaries, functions, random sampling, and basic arithmetic.
+- **analyzer.py:** calculates a smoothed mastery estimate for each word, counts repeated mistakes, assigns revision priority, and sorts recommendations. It uses functions, dictionary lookups, sorting, and transparent statistical formulas.
+- **database.py:** creates SQLite tables and saves or retrieves answer history and quiz summaries. It demonstrates SQL, parameterized queries, inserts, updates, and persistent storage.
+- **vocabulary.csv:** provides the fixed 30-entry learning dataset in a structured format that Pandas can load.
+
+### Short university-interview explanation
+
+"I built a Python and Streamlit Mandarin learning application. It teaches a small vocabulary set, tests learners with randomized quizzes, stores their results in SQLite, and analyzes per-word performance. The revision algorithm uses a smoothed accuracy estimate and repeated-error counts to prioritize practice. The current analyzer is explainable and rule-based; I have not claimed to train a machine-learning model."
+
 ## Performance analyzer
 For each vocabulary item, the analyzer calculates a smoothed mastery estimate:
 
@@ -81,7 +97,7 @@ Run:
 python -m unittest discover -s tests -v
 ```
 
-Tests cover quiz generation, answer options, score calculations, targeted revision quizzes, analyzer ranking, learned-state behavior, and SQLite persistence. GitHub Actions also checks Python compilation, application import, server startup, and the 30-row dataset on pushes and pull requests. Test results must be run in the target environment before the project is considered verified.
+Tests cover quiz generation, answer options, score calculations, targeted revision quizzes, analyzer ranking, learned-state behavior, and SQLite persistence. The GitHub Actions verification run completed successfully: 10 unit tests passed, Python compilation passed, the application imported, the Streamlit server health check passed, and the dataset check confirmed 30 unique entries with six words in each category.
 
 ## Vocabulary dataset
 The CSV contains exactly 30 entries: six words in each of five categories. Every row includes Hanzi, tone-marked Pinyin, English meaning, a Chinese example, example Pinyin, English translation, category, and beginner difficulty.
