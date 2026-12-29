@@ -17,7 +17,7 @@ A beginner-friendly Mandarin Chinese learning application built with Python and 
 - **SQLite persistence:** stores word progress and quiz summaries between restarts.
 
 ## Technology
-Python, Streamlit, Pandas, SQLite (Python standard library), Matplotlib (dependency for chart extensions; current charts use Streamlit's built-in chart components), and unittest.
+Python, Streamlit, Pandas, SQLite (Python standard library), Matplotlib (mastery chart), and unittest.
 
 Scikit-learn is intentionally not included. The current analyzer uses transparent statistical rules rather than a trained machine-learning model.
 
@@ -81,7 +81,7 @@ Run:
 python -m unittest discover -s tests -v
 ```
 
-Tests cover quiz generation, answer options, score calculations, analyzer ranking, and the learned flag. Test results must be run in the target environment before the project is considered verified.
+Tests cover quiz generation, answer options, score calculations, targeted revision quizzes, analyzer ranking, learned-state behavior, and SQLite persistence. GitHub Actions also checks Python compilation, application import, server startup, and the 30-row dataset on pushes and pull requests. Test results must be run in the target environment before the project is considered verified.
 
 ## Vocabulary dataset
 The CSV contains exactly 30 entries: six words in each of five categories. Every row includes Hanzi, tone-marked Pinyin, English meaning, a Chinese example, example Pinyin, English translation, category, and beginner difficulty.
