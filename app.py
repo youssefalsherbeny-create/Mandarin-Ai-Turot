@@ -267,7 +267,15 @@ def render_performance(report: list[dict]) -> None:
     st.dataframe(view, use_container_width=True, hide_index=True)
     st.subheader("Mastery by vocabulary word")
     chart = frame.set_index("hanzi")[["mastery_score"]].sort_values("mastery_score")
-    st.bar_chart(chart)
+    figure, axis = plt.subplots(figsize=(10, 4))
+    axis.bar(chart.index, chart["mastery_score"])
+    axis.set_ylabel("Mastery (%)")
+    axis.set_xlabel("Vocabulary word")
+    axis.set_ylim(0, 100)
+    axis.set_title("Estimated mastery by word")
+    figure.tight_layout()
+    st.pyplot(figure)
+    plt.close(figure)
     st.caption(
         "Mastery uses Laplace-smoothed accuracy: (correct answers + 1) / "
         "(all attempts + 2). Revision priority rises when mastery is low "
