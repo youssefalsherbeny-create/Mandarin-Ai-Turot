@@ -365,7 +365,24 @@ def main() -> None:
         """
         <style>
         .block-container {padding-top: 2rem; padding-bottom: 3rem; max-width: 1180px;}
-        [data-testid="stMetric"] {background: #f5f7fb; padding: 1rem; border-radius: 12px;}
+        [data-testid="stMetric"] {
+            background: #252525;
+            color: #ffffff;
+            padding: 1rem;
+            border: 1px solid #3a3a3a;
+            border-radius: 12px;
+        }
+        [data-testid="stMetricLabel"],
+        [data-testid="stMetricLabel"] p {
+            color: #c7c7c7 !important;
+        }
+        [data-testid="stMetricValue"],
+        [data-testid="stMetricValue"] div {
+            color: #ffffff !important;
+        }
+        [data-testid="stMetricDelta"] {
+            color: #ffffff !important;
+        }
         h1, h2, h3 {letter-spacing: -0.02em;}
         </style>
         """,
